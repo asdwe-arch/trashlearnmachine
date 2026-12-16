@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deteksi Sampah Sekolah v2</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+</head>
+<body style="font-family: sans-serif; text-align: center; padding: 20px; max-width: 480px; margin: auto;">
+  <h2>Deteksi Sampah Sekolah (Karya v2)</h2>
+  <p style="font-size: 14px; color: #555;">Tips: Pastikan sampah di tempat terang dan satu objek per tangkapan.</p>
+
+  <div style="margin-bottom: 12px;">
+    <button type="button" onclick="mulaiKamera('user')" style="padding: 10px 16px; font-size: 14px; background: #1a73e8; color: white; border: none; border-radius: 6px; cursor: pointer; margin: 4px;">
+      Kamera Depan
+    </button>
+    <button type="button" onclick="mulaiKamera('environment')" style="padding: 10px 16px; font-size: 14px; background: #137333; color: white; border: none; border-radius: 6px; cursor: pointer; margin: 4px;">
+      Kamera Belakang
+    </button>
+    <button type="button" onclick="matikanKamera()" style="padding: 10px 16px; font-size: 14px; background: #5f6368; color: white; border: none; border-radius: 6px; cursor: pointer; margin: 4px;">
+      Matikan
+    </button>
+  </div>
+
+  <input type="file" id="input-foto" accept="image/*" onchange="prediksiFoto(event)" style="margin-bottom: 10px;">
+
+  <div id="webcam-container" style="margin-top: 15px;"></div>
+  <img id="preview-foto" width="300" height="300" style="margin-top: 15px; display: none; object-fit: cover; border-radius: 8px; border: 2px solid #ddd;" />
+  <h3 id="hasil-prediksi" style="margin-top: 15px;">Pilih Kamera Depan, Kamera Belakang, atau Unggah Foto.</h3>
+
+  <script>
+    const LINK_MODEL = "https://teachablemachine.withgoogle.com/models/6NTtpDEqE/";
+    let model = null;
+    let webcam = null;
+    let jalan = false;
+
+    async function muatModel() {
+      if (!model) {
+        document.getElementById("hasil-prediksi").innerText = "Sedang memuat model AI...";
+        model = await tmImage.load(LINK_MODEL + "model.json", LINK_MODEL + "metadata.json");
+      }
+    }
+
+    function matikanKamera() {
+      if (webcam && jalan) {
+        jalan = false;
+        try {
+          webcam.stop();
+        } catch (err) {}
+      }
+      webcam = null;
+      document.getElementById("webcam-container").innerHTML = "";
+    }
+
+    async function mulaiKamera(modeKamera) {
+      try {
+        await muatModel();
+        matikanKamera();
+        document.getElementById("preview-foto").style.display = "none";
+
+        const flip = (modeKamera === "user");
+        const camBaru = new tmImage.Webcam(300, 300, flip);
+        await camBaru.setup({ facingMode: modeKamera });
+        await camBaru.play();
+
+        webcam = camBaru;
+        jalan = true;
+        document.getElementById("webcam-container").appendChild(webcam.canvas);
+        window.requestAnimationFrame(loop);
+      } catch (e) {
+        webcam = null;
+        jalan = false;
+        document.getElementById("hasil-prediksi").innerText = 
+          "Kamera (" + modeKamera + ") tidak tersedia di perangkat ini. Coba tombol kamera satunya atau Choose File.";
+      }
+    }
+
+    async function loop() {
+      if (!jalan || !webcam) return;
+      webcam.update();
+      await hitungPrediksi(webcam.canvas);
+      window.requestAnimationFrame(loop);
+    }
+
+    async function prediksiFoto(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      try {
+        await muatModel();
+        matikanKamera();
+
+        const img = document.getElementById("preview-foto");
+        img.src = URL.createObjectURL(file);
+        img.style.display = "inline-block";
+
+        img.onload = async function() {
+          await hitungPrediksi(img);
+        };
+      } catch (e) {
+        document.getElementById("hasil-prediksi").innerText = "Gagal memproses foto: " + (e.message || e);
+      }
+    }
+
+    async function hitungPrediksi(elemenGambar) {
+      const prediction = await model.predict(elemenGambar);
+      let terbaik = prediction[0];
+      for (let i = 1; i < prediction.length; i++) {
+        if (prediction[i].probability > terbaik.probability) {
+          terbaik = prediction[i];
+        }
+      }
+
+      const persen = (terbaik.probability * 100).toFixed(1);
+      const teks = document.getElementById("hasil-prediksi");
+
+      if (terbaik.probability >= 0.75) {
+        teks.style.color = "#137333";
+        teks.innerText = "Kategori: " + terbaik.className + " (" + persen + "%) — Masukkan ke tong " + terbaik.className;
+      } else {
+        teks.style.color = "#c5221f";
+        teks.innerText = "Ragu-ragu (" + terbaik.className + ": " + persen + "%) — Cahaya kurang atau bahan campuran. Periksa manual!";
+      }
+    }
+  </script>
+</body>
+</html>
